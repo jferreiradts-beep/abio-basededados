@@ -6,8 +6,7 @@ __pycache__/
 env/
 venv/
 Outros/
+assets/certificados/*
 *.log
 .DS_Store
-.fly/
-fly.toml
-resposta.json
+
