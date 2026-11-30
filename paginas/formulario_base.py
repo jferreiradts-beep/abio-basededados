@@ -490,10 +490,10 @@ class dadosFormulario():
             return subtitulo + ' - Novo(a) ' + self.tipo
 
         if self.tipo == 'associado':
-            id_escopo = self.page.cliente.table('vw_escopo_cpf_visivel').select('id_escopo').eq('id_associado', self.id).execute()
-            id_escopo = id_escopo.data[0]['id_escopo']
+            escopo_id = self.page.cliente.table('vw_escopo_associado').select('escopo_id').eq('associado_id', self.id).execute()
+            escopo_id = escopo_id.data[0]['escopo_id']
 
-            dados = self.page.cliente.table('vw_dados_com_associado').select('*').eq('id_escopo', id_escopo).execute()
+            dados = self.page.cliente.table('vw_dados_com_associado').select('*').eq('id_escopo', escopo_id).execute()
             dados = dados.data[0]
 
             for k, v in dados.items():

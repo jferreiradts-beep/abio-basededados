@@ -464,9 +464,7 @@ class dadosDashboard:
             df = df.reset_index(drop=True)
 
         self.dados = df
-        
-        self.dados_de_associados = cliente.table('vw_escopo_cpf_visivel').select('*').execute()
-        self.dados_de_associados = pd.DataFrame(self.dados_de_associados.data)
+        self.cliente = cliente
 
 
     def definir_coluna(self, nome):
@@ -583,6 +581,34 @@ class dadosDashboard:
 
         return zip(idx, linhas)
 
+    MAPA_TABELA_RPC = {
+        'grupo':     'nucleo',
+        'matricula': 'grupo',
+        'uprod':     'matricula',
+        'escopo':    'uprod'
+    }
+
+    def contar_associados_rpc(self, nome, valor_filtro):
+        if valor_filtro == 'all' or valor_filtro == 0:
+            p_tabela = 'total'
+            p_id = 0
+        elif nome == 'escopo':
+            p_tabela = 'escopo'
+            p_id = int(valor_filtro)
+        else:
+            p_tabela = self.MAPA_TABELA_RPC.get(nome, nome)
+            p_id = int(valor_filtro)
+
+        try:
+            resposta = self.cliente.rpc('contar_associados', {
+                'p_tabela': p_tabela,
+                'p_id': p_id
+            }).execute()
+            return int(resposta.data) if resposta.data is not None else 0
+        except Exception as e:
+            print(f"Erro ao contar associados via RPC: {e}")
+            return 0
+
     def filtrar_dados(self, nome, valor_filtro):
         # Definir coluna e criar filtro
         coluna = self.definir_coluna(nome)
@@ -591,8 +617,7 @@ class dadosDashboard:
         # Filtrar dados
         dados_filtrados = self.dados.loc[filtro].copy()
         dados_filtrados['validade'] = pd.to_datetime(dados_filtrados['validade'], errors='coerce')
-        ass_filtrados = self.dados_de_associados.loc[self.dados_de_associados['id_escopo'].isin(dados_filtrados['id_escopo'])].copy()
-        ass_filtrados = ass_filtrados['id_associado'].nunique()
+        ass_filtrados = self.contar_associados_rpc(nome, valor_filtro)
 
         # Construir dados dos cards e atualizar cards
         if valor_filtro != 0:
