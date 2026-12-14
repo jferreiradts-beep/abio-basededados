@@ -1,5 +1,6 @@
 import flet as ft
 import asyncio
+import json
 from datetime import datetime
 from formatar_campos import aplicarMascara
 from formulario_base import campoFixo
@@ -12,7 +13,8 @@ STATUS_CORES = {
     "Pago": ft.Colors.GREEN_400,
     "Atrasado": ft.Colors.RED_400,
     "Aberto": ft.Colors.AMBER_400,
-    "Renegociado": ft.Colors.PURPLE_400
+    "Renegociado": ft.Colors.PURPLE_400,
+    "Futuro": ft.Colors.WHITE,
 }
 
 class ColunaEsquerda:
@@ -64,15 +66,8 @@ class ColunaEsquerda:
             1: "jan", 2: "fev", 3: "mar", 4: "abr", 5: "mai", 6: "jun",
             7: "jul", 8: "ago", 9: "set", 10: "out", 11: "nov", 12: "dez"
         }
-        status_cores = STATUS_CORES
-        status_dict = {}
         lista_status = financeiro.get("status_ultimos") or financeiro.get("status_ultimos_6") or []
-        for item in lista_status:
-            if isinstance(item, dict):
-                for k, v in item.items():
-                    status_dict[k] = v
-                    if len(k) >= 7:
-                        status_dict[k[:7]] = v
+        status_dict = self._montar_status_dict(lista_status)
 
         hoje = datetime.now()
         mes_atual = hoje.month
@@ -80,14 +75,12 @@ class ColunaEsquerda:
         
         ano = str(ano_atual)
         
-        # Gera as 8 chaves (do mais antigo pro mais novo)
+        # Gera as 8 chaves (do mais antigo pro mais novo, até mês atual + 3)
         datas_8_meses = []
-        for i in range(7, -1, -1):
-            m = mes_atual - i
-            y = ano_atual
-            if m <= 0:
-                m += 12
-                y -= 1
+        base_meses = ano_atual * 12 + (mes_atual - 1)
+        for offset in range(-4, 4):
+            y, m_zero = divmod(base_meses + offset, 12)
+            m = m_zero + 1
             dt_str = f"{y}-{m:02d}-01"
             datas_8_meses.append((y, m, dt_str))
             
@@ -98,7 +91,7 @@ class ColunaEsquerda:
         tem_janeiro = any(m == 1 for _, m, _ in datas_8_meses)
 
         for idx, (y, m, dt_str) in enumerate(datas_8_meses):
-            status = status_dict.get(dt_str) or status_dict.get(dt_str[:7], "ND")
+            status = status_dict.get(dt_str) or status_dict.get(dt_str[:7]) or "ND"
             mes_texto = meses_str[m]
             
             # Exibe o ano uma única vez (em Janeiro se presente, ou no primeiro mês caso contrário)
@@ -112,11 +105,10 @@ class ColunaEsquerda:
             txt_ano = ft.Text(ano_texto, size=12, weight="bold", color=ft.Colors.GREY_700)
             txt_mes = ft.Text(mes_texto, weight="bold", size=14)
 
-            cor = status_cores.get(status, ft.Colors.TRANSPARENT)
-            texto_box = "ND" if status not in status_cores else ""
+            cor, conteudo_box = self._estilo_status(status)
             
             box = ft.Container(
-                content=ft.Text(texto_box, color=ft.Colors.BLACK, weight="bold") if texto_box else None,
+                content=conteudo_box,
                 width=50, height=40, bgcolor=cor,
                 border=ft.border.all(1, ft.Colors.GREY_400), alignment=ft.alignment.center, border_radius=4
             )
@@ -134,7 +126,7 @@ class ColunaEsquerda:
         ultimo_val = financeiro.get('ultimo_valor') or 0.0
         divida = financeiro.get('divida') or 0.0
         
-        self.txt_ultimo_valor = ft.Text(f"R$ {ultimo_val:.2f}".replace(".", ","), size=15, weight="bold", color=ft.Colors.GREY_900)
+        self.txt_ultimo_valor = ft.Text(self._formatar_moeda(ultimo_val), size=15, weight="bold", color=ft.Colors.GREY_900)
         caixa_ultimo_valor = ft.Row([
             ft.Text("Mensalidade:", weight="bold", size=14, color=ft.Colors.GREY_700),
             ft.Container(
@@ -145,7 +137,7 @@ class ColunaEsquerda:
         ], vertical_alignment=ft.CrossAxisAlignment.CENTER, spacing=6)
 
         self.txt_divida = ft.Text(
-            f"R$ {divida:.2f}".replace(".", ","), 
+            self._formatar_moeda(divida), 
             size=15, weight="bold", 
             color=ft.Colors.RED_700 if divida > 0 else ft.Colors.GREY_900
         )
@@ -196,34 +188,80 @@ class ColunaEsquerda:
         id_matricula = self.dados.get('dados_fixos', {}).get('id') or self.page.session.get('id')
         janelaPagamento(self.page, id_matricula, ao_salvar=self.atualizar_financeiro)
 
+    @staticmethod
+    def _estilo_status(status):
+        chave = str(status).strip() if status is not None else ""
+        if chave.lower() == "futuro" or chave == "5":
+            chave = "Futuro"
+        elif chave.capitalize() in STATUS_CORES:
+            chave = chave.capitalize()
+
+        if chave in STATUS_CORES:
+            cor = STATUS_CORES[chave]
+            texto_box = "F" if chave == "Futuro" else ""
+        else:
+            cor = ft.Colors.TRANSPARENT
+            texto_box = "ND"
+
+        conteudo = ft.Text(texto_box, color=ft.Colors.BLACK, weight="bold") if texto_box else None
+        return cor, conteudo
+
+    @staticmethod
+    def _formatar_moeda(valor):
+        try:
+            val_float = float(valor) if valor is not None else 0.0
+        except (ValueError, TypeError):
+            val_float = 0.0
+        return f"R$ {val_float:.2f}".replace(".", ",")
+
+    def atualizar_ultimo_valor(self, ultimo_valor):
+        """Atualiza ultimo_valor no subdicionário financeiro e reflete na UI."""
+        if not isinstance(self.dados.get("financeiro"), dict):
+            self.dados["financeiro"] = {}
+        self.dados["financeiro"]["ultimo_valor"] = ultimo_valor
+        self.txt_ultimo_valor.value = self._formatar_moeda(ultimo_valor)
+        if self.txt_ultimo_valor.page:
+            self.txt_ultimo_valor.update()
+
+    @staticmethod
+    def _montar_status_dict(lista_status):
+        status_dict = {}
+        for item in (lista_status or []):
+            if isinstance(item, dict):
+                for k, v in item.items():
+                    status_dict[k] = v
+                    if len(k) >= 7:
+                        status_dict[k[:7]] = v
+        return status_dict
+
+    def _aplicar_status_nos_meses(self, lista_status):
+        status_dict = self._montar_status_dict(lista_status)
+        for dt_str, box in self.box_meses_map.items():
+            status = status_dict.get(dt_str) or status_dict.get(dt_str[:7]) or "ND"
+            cor, conteudo_box = self._estilo_status(status)
+            box.bgcolor = cor
+            box.content = conteudo_box
+
+    def atualizar_status_ultimos(self, status_ultimos):
+        """Atualiza status_ultimos no subdicionário financeiro e reflete na UI."""
+        if not isinstance(self.dados.get("financeiro"), dict):
+            self.dados["financeiro"] = {}
+        self.dados["financeiro"]["status_ultimos"] = status_ultimos
+        self._aplicar_status_nos_meses(status_ultimos)
+        if self.mensalidades_row.page:
+            self.mensalidades_row.update()
+
     def atualizar_financeiro(self, novo_financeiro):
         if not novo_financeiro or not isinstance(novo_financeiro, dict):
             return
 
         self.dados["financeiro"] = novo_financeiro
 
-        ultimo_val = float(novo_financeiro.get('ultimo_valor') or 0.0)
-        divida = float(novo_financeiro.get('divida') or 0.0)
+        self.txt_ultimo_valor.value = self._formatar_moeda(novo_financeiro.get('ultimo_valor'))
+        self.txt_divida.value = self._formatar_moeda(novo_financeiro.get('divida'))
 
-        self.txt_ultimo_valor.value = f"R$ {ultimo_val:.2f}".replace(".", ",")
-        self.txt_divida.value = f"R$ {divida:.2f}".replace(".", ",")
-
-        status_dict = {}
         lista_status = novo_financeiro.get("status_ultimos") or novo_financeiro.get("status_ultimos_6") or []
-        for item in lista_status:
-            if isinstance(item, dict):
-                for k, v in item.items():
-                    status_dict[k] = v
-                    if len(k) >= 7:
-                        status_dict[k[:7]] = v
-
-        status_cores = STATUS_CORES
-
-        for dt_str, box in self.box_meses_map.items():
-            status = status_dict.get(dt_str) or status_dict.get(dt_str[:7], "ND")
-            box.bgcolor = status_cores.get(status, ft.Colors.TRANSPARENT)
-            texto_box = "ND" if status not in status_cores else ""
-            box.content = ft.Text(texto_box, color=ft.Colors.BLACK, weight="bold") if texto_box else None
+        self._aplicar_status_nos_meses(lista_status)
 
         self.txt_ultimo_valor.update()
         self.txt_divida.update()
@@ -497,7 +535,15 @@ class MatriculaBase:
         )
         
         cabecalho = ft.Row([
-            ft.PopupMenuButton(icon=ft.Icons.MENU, items=[]),
+            ft.PopupMenuButton(
+                icon=ft.Icons.MENU,
+                items=[
+                    ft.PopupMenuItem(
+                        text="Gerar mensalidades iniciais",
+                        on_click=self.gerar_mensalidades_iniciais,
+                    )
+                ],
+            ),
             ft.Text("SPG ABIO", size=24, weight="bold")
         ], alignment=ft.MainAxisAlignment.START, spacing=20)
         
@@ -570,17 +616,84 @@ class MatriculaBase:
             aviso(self.page, f"Erro de ligação ao servidor: {ex}")
             return
 
-        novo_id = resposta.data if resposta and resposta.data else None
+        resultado = resposta.data if resposta and resposta.data else None
+        if isinstance(resultado, str):
+            try:
+                resultado = json.loads(resultado)
+            except ValueError:
+                resultado = None
+
+        novo_id = resultado.get('id') if isinstance(resultado, dict) else None
 
         if novo_id:
             # Atualizar id na estrutura de dados e na sessão
+            self.id = novo_id
             self.dados_completos['dados_fixos']['id'] = novo_id
             self.page.session.set('id', novo_id)
+            # Atualizar ultimo_valor no subdicionário financeiro e na UI
+            if 'ultimo_valor' in resultado:
+                self.coluna_esq.atualizar_ultimo_valor(resultado.get('ultimo_valor'))
             # Repor a cor normal em todos os campos
             self.coluna_esq.marcar_campos_salvos()
         else:
             aviso(self.page, "Erro ao salvar: sem resposta do servidor.")
         
+    def gerar_mensalidades_iniciais(self, e):
+        """Gera as mensalidades iniciais da matrícula via RPC e atualiza status_ultimos."""
+        dados_completos = getattr(self, 'dados_completos', None)
+        id_matricula = (
+            (dados_completos or {}).get('dados_fixos', {}).get('id')
+            or self.id
+            or self.page.session.get('id')
+        )
+        try:
+            matricula_id_val = int(id_matricula)
+        except (ValueError, TypeError):
+            aviso(self.page, "ID da matrícula inválido.")
+            return
+
+        if matricula_id_val <= 0:
+            aviso(self.page, "Salve a matrícula antes de gerar as mensalidades iniciais.")
+            return
+
+        try:
+            resposta = self.page.cliente.rpc(
+                'gerar_mensalidades_iniciais',
+                {'p_matricula_id': matricula_id_val}
+            ).execute()
+        except Exception as ex:
+            aviso(self.page, f"Erro ao gerar mensalidades iniciais: {ex}")
+            return
+
+        resultado = resposta.data if resposta else None
+        if isinstance(resultado, str):
+            try:
+                resultado = json.loads(resultado)
+            except ValueError:
+                resultado = None
+
+        if not isinstance(resultado, dict):
+            aviso(self.page, "Erro ao gerar mensalidades iniciais: resposta inválida do servidor.")
+            return
+
+        if not resultado.get('ok'):
+            mensagem_erro = (
+                resultado.get('mensagem')
+                or resultado.get('erro')
+                or resultado.get('message')
+                or "Não foi possível gerar as mensalidades iniciais."
+            )
+            aviso(self.page, mensagem_erro)
+            return
+
+        status_ultimos = resultado.get('status_ultimos')
+        if status_ultimos is not None and isinstance(dados_completos, dict):
+            if not isinstance(dados_completos.get('financeiro'), dict):
+                dados_completos['financeiro'] = {}
+            dados_completos['financeiro']['status_ultimos'] = status_ultimos
+            if hasattr(self, 'coluna_esq') and self.coluna_esq:
+                self.coluna_esq.atualizar_status_ultimos(status_ultimos)
+
     def voltar(self, e):
         endereco_lista = self.page.voltar_dados.get('endereco', [])
         dados_lista    = self.page.voltar_dados.get('dados_pagina', [])
