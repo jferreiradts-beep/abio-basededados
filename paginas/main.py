@@ -24,6 +24,18 @@ def main(page: ft.Page):
     page.voltar_dados = {'endereco': [], 'dados_pagina': []}
     page.avancar_dados = {}
     page.auth_user = None  # Cache para o usuário autenticado
+    page.salvar_sessao = False
+    page._tokens_salvos = None
+
+    def sincronizar_tokens_salvos(sessao):
+        """Mantém os tokens persistidos no client_storage atualizados após renovações."""
+        if not page.salvar_sessao or not sessao:
+            return
+        tokens_atuais = (sessao.access_token, sessao.refresh_token)
+        if tokens_atuais != page._tokens_salvos:
+            page.client_storage.set("sb_access_token", sessao.access_token)
+            page.client_storage.set("sb_refresh_token", sessao.refresh_token)
+            page._tokens_salvos = tokens_atuais
     page.locale_configuration = ft.LocaleConfiguration(
         supported_locales=[ft.Locale("pt", "BR"), ft.Locale("pt")],
         current_locale=ft.Locale("pt", "BR")
@@ -40,6 +52,10 @@ def main(page: ft.Page):
             page.go("/dashboard")
             return
         
+        if page.route == "/login" and page.auth_user is not None:
+            page.go("/dashboard")
+            return
+
         # Verificar se o usuário está logado para rotas protegidas
         rota_publica = any(page.route == r or page.route.startswith(r) for r in PUBLIC_ROUTES)
         if not rota_publica:
@@ -56,6 +72,11 @@ def main(page: ft.Page):
                     print(f"[AUTH] Erro ao verificar sessão: {e}")
                     page.go("/login")
                     return
+            elif page.salvar_sessao:
+                try:
+                    sincronizar_tokens_salvos(page.cliente.auth.get_session())
+                except Exception:
+                    pass
 
         try:
             page.clean()
@@ -121,14 +142,19 @@ def main(page: ft.Page):
             access_token = page.client_storage.get("sb_access_token")
             refresh_token = page.client_storage.get("sb_refresh_token")
             if access_token and refresh_token:
-                page.cliente.auth.set_session(access_token, refresh_token)
-                sessao = page.cliente.auth.get_session()
+                resposta = page.cliente.auth.set_session(access_token, refresh_token)
+                sessao = getattr(resposta, "session", None) or page.cliente.auth.get_session()
                 if sessao:
                     page.auth_user = sessao.user
+                    page.salvar_sessao = True
+                    page._tokens_salvos = (access_token, refresh_token)
+                    sincronizar_tokens_salvos(sessao)
                     print("[AUTH] Sessão restaurada do client_storage")
                     return True
         except Exception as e:
             print(f"[AUTH] Falha ao restaurar sessão: {e}")
+            page.salvar_sessao = False
+            page._tokens_salvos = None
             try:
                 page.client_storage.remove("sb_access_token")
                 page.client_storage.remove("sb_refresh_token")
@@ -144,8 +170,11 @@ def main(page: ft.Page):
             page.go("/login")
     else:
         # Se veio com uma rota específica na URL, tenta restaurar sessão antes
-        restaurar_sessao()
-        page.on_route_change(page.route)
+        sessao_restaurada = restaurar_sessao()
+        if page.route == "/login" and sessao_restaurada:
+            page.go("/dashboard")
+        else:
+            page.on_route_change(page.route)
 
 
 # ---------------------------------------------------------------------------

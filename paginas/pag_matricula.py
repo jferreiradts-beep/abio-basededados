@@ -529,9 +529,10 @@ class MatriculaBase:
         self.id = self.page.session.get('id')
         
         self.conteudo_principal = ft.Container(
-            content=ft.ProgressRing(), 
+            content=ft.ProgressRing(),
             alignment=ft.alignment.center,
-            expand=True
+            width=1140,
+            height=570,
         )
         
         cabecalho = ft.Row([
@@ -552,7 +553,12 @@ class MatriculaBase:
             self.conteudo_principal
         ], alignment=ft.MainAxisAlignment.START, horizontal_alignment=ft.CrossAxisAlignment.START, spacing=10)
         
-        self.page.add(self.layout)
+        self.page.add(
+            ft.Row(
+                [self.layout],
+                alignment=ft.MainAxisAlignment.CENTER,
+            )
+        )
         self.page.run_task(self.carregar_dados)
         
     async def carregar_dados(self):

@@ -6,8 +6,21 @@ class LoginBase:
         self.page = page
 
         # Campos de entrada
-        self.email = ft.TextField(label="Email", width=300)
-        self.senha = ft.TextField(label="Senha", password=True, can_reveal_password=True, width=300)
+        self.email = ft.TextField(
+            label="Email",
+            width=300,
+            keyboard_type=ft.KeyboardType.EMAIL,
+            autofill_hints=[ft.AutofillHint.USERNAME, ft.AutofillHint.EMAIL],
+            on_submit=lambda _: self.senha.focus(),
+        )
+        self.senha = ft.TextField(
+            label="Senha",
+            password=True,
+            can_reveal_password=True,
+            width=300,
+            autofill_hints=ft.AutofillHint.PASSWORD,
+            on_submit=self.fazer_login,
+        )
 
         # Checkbox salvar login
         self.salvar_login = ft.Checkbox(label="Salvar login", value=False)
@@ -38,24 +51,27 @@ class LoginBase:
 
         # Layout
         self.conteudo = ft.Container(
-            content=ft.Column(
-                [
-                    ft.Text("Login", size=30, weight=ft.FontWeight.BOLD),
-                    self.email,
-                    self.senha,
-                    ft.Container(
-                        width=300,
-                        content=ft.Column([
-                            self.salvar_login,
-                            self.aviso_seguranca,
-                        ], spacing=2),
-                    ),
-                    self.botao_entrar,
-                    self.link_recuperar
-                ],
-                alignment=ft.MainAxisAlignment.CENTER,
-                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                spacing=20
+            content=ft.AutofillGroup(
+                dispose_action=ft.AutofillGroupDisposeAction.COMMIT,
+                content=ft.Column(
+                    [
+                        ft.Text("Login", size=30, weight=ft.FontWeight.BOLD),
+                        self.email,
+                        self.senha,
+                        ft.Container(
+                            width=300,
+                            content=ft.Column([
+                                self.salvar_login,
+                                self.aviso_seguranca,
+                            ], spacing=2),
+                        ),
+                        self.botao_entrar,
+                        self.link_recuperar
+                    ],
+                    alignment=ft.MainAxisAlignment.CENTER,
+                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                    spacing=20
+                ),
             ),
             alignment=ft.alignment.center,
             expand=True
@@ -98,18 +114,23 @@ class LoginBase:
 
         try:
             # Tenta autenticar
-            self.page.cliente.auth.sign_in_with_password({ "email": email_val, "password": senha_val })
+            resposta = self.page.cliente.auth.sign_in_with_password({ "email": email_val, "password": senha_val })
             print(self.page.cliente.auth.get_user())
 
+            sessao = getattr(resposta, "session", None) or self.page.cliente.auth.get_session()
+            self.page.auth_user = getattr(resposta, "user", None) or (sessao.user if sessao else None)
+
             # Salvar sessão no navegador se o usuário marcou a opção
-            if self.salvar_login.value:
-                sessao = self.page.cliente.auth.get_session()
-                if sessao:
-                    self.page.client_storage.set("sb_access_token", sessao.access_token)
-                    self.page.client_storage.set("sb_refresh_token", sessao.refresh_token)
-                    print("[AUTH] Sessão salva no client_storage")
+            if self.salvar_login.value and sessao:
+                self.page.client_storage.set("sb_access_token", sessao.access_token)
+                self.page.client_storage.set("sb_refresh_token", sessao.refresh_token)
+                self.page.salvar_sessao = True
+                self.page._tokens_salvos = (sessao.access_token, sessao.refresh_token)
+                print("[AUTH] Sessão salva no client_storage")
             else:
                 # Garante que não há sessão salva de login anterior
+                self.page.salvar_sessao = False
+                self.page._tokens_salvos = None
                 self.page.client_storage.remove("sb_access_token")
                 self.page.client_storage.remove("sb_refresh_token")
 
