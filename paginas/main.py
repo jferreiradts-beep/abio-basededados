@@ -13,6 +13,7 @@ from pag_recuperar_senha import RecuperarSenhaBase
 from grupo_dashboard import grupoBase
 from pag_configuracoes import ConfiguracoesBase
 from relatorio_financeiro import relatorioFinanceiroBase
+from relatorio_financeiro_grupo import relatorioFinanceiroGrupoBase
 
 _DIR_BASE = os.path.dirname(os.path.abspath(__file__))
 _DIR_ASSETS = os.path.join(_DIR_BASE, "assets")
@@ -99,6 +100,8 @@ def main(page: ft.Page):
                 grupoBase(page)
             elif page.route == "/relatorio_financeiro":
                 relatorioFinanceiroBase(page)
+            elif page.route == "/relatorio_financeiro_grupo":
+                relatorioFinanceiroGrupoBase(page)
             elif page.route == "/recuperar-senha" or page.route.startswith("/recuperar-senha?"):
                 RecuperarSenhaBase(page)
             elif page.route == "/configuracoes":

@@ -161,54 +161,44 @@ class painelMapa:
         return img_base64
 
     def montar_mapa(self):
-        # Cria o container placeholder e guarda a referência
+        # Cria o container já com o mapa carregado para evitar remoção imediata
+        # do ProgressRing logo após page.add() no flet-web.
         self.container_mapa = ft.Container(
             width=410, height=250, bgcolor=ft.Colors.GREY_200, border_radius=10,
-            content=ft.Stack([
-                ft.Container(
-                    content=ft.Text(
-                        value='Escopos por município',
-                        size=18,
-                        weight='bold'
-                        ),
-                    left=10,
-                    top=10
-                    ),
-                ft.Container(
-                    content=ft.ProgressRing(),
-                    alignment=ft.alignment.center,
-                )
-                ])
-            )
+            content=self._construir_conteudo_mapa()
+        )
         return self.container_mapa
-    
-    def atualizar_mapa(self):
+
+    def _construir_conteudo_mapa(self):
         img_base64 = self.page.session.get('mapa')
 
         if img_base64 is None:
             img_base64 = self.executar_mapa()
             self.page.session.set('mapa', img_base64)
 
-        # Atualiza o conteúdo do container existente
-        self.container_mapa.content = ft.Stack([
-                ft.Container(
-                    content=ft.Image(src_base64=img_base64, fit=ft.ImageFit.CONTAIN),
-                    alignment=ft.alignment.center,
-                    width=410,
-                    height=250,
-                    padding=ft.padding.only(top=35, bottom=10, left=10, right=10)
+        return ft.Stack([
+            ft.Container(
+                content=ft.Image(src_base64=img_base64, fit=ft.ImageFit.CONTAIN),
+                alignment=ft.alignment.center,
+                width=410,
+                height=250,
+                padding=ft.padding.only(top=35, bottom=10, left=10, right=10)
+            ),
+            ft.Container(
+                content=ft.Text(
+                    value='Escopos por município',
+                    size=18,
+                    weight='bold'
                 ),
-                ft.Container(
-                    content=ft.Text(
-                        value='Escopos por município',
-                        size=18,
-                        weight='bold'
-                        ),
-                    left=10,
-                    top=10
-                    )
-                ])
-        self.container_mapa.update()
+                left=10,
+                top=10
+            )
+        ])
+
+    def atualizar_mapa(self):
+        self.container_mapa.content = self._construir_conteudo_mapa()
+        if getattr(self.container_mapa, 'page', None) is not None:
+            self.container_mapa.update()
 
 class colunaIndividual:
     def __init__(self, page, dados, nome, filtro):
@@ -876,9 +866,6 @@ class DashboardBase:
 
         self.colunas = colunasDashboard(self.page, self.dados)
         self.montar_layout()
-        
-        # Chamada assíncrona (na verdade, sequencial pós-render) para carregar o mapa
-        self.mapa.atualizar_mapa()
 
     def abrir_detalhes_card(self, chave_card):
         filtro_atual = self.colunas.filtro if hasattr(self, 'colunas') and self.colunas else {}
