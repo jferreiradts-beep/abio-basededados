@@ -490,10 +490,14 @@ class dadosFormulario():
             return subtitulo + ' - Novo(a) ' + self.tipo
 
         if self.tipo == 'associado':
-            escopo_id = self.page.cliente.table('vw_escopo_associado').select('escopo_id').eq('associado_id', self.id).execute()
-            escopo_id = escopo_id.data[0]['escopo_id']
+            res = self.page.cliente.rpc('obter_matricula_por_associado', {'p_associado_id': int(self.id)}).execute()
+            matricula_id = res.data
+            if matricula_id is None:
+                return subtitulo
 
-            dados = self.page.cliente.table('vw_dados_com_associado').select('*').eq('id_escopo', escopo_id).execute()
+            dados = self.page.cliente.table('vw_dados_com_associado').select('*').eq('id_matricula', matricula_id).execute()
+            if not dados.data:
+                return subtitulo
             dados = dados.data[0]
 
             for k, v in dados.items():
